@@ -1,176 +1,142 @@
-# Probability of Default for Credit Card Accounts
+# Predicting Credit Card Default
 
-This project estimates the probability that a credit card client defaults on next month's payment. It then turns that probability into a cost-based decision about which accounts to flag for review.
+A risk model that estimates how likely each credit card client is to miss next month's payment, and how a bank could use those estimates to decide which accounts to review.
+
+## Summary
+
+- **Question.** Which card clients are most likely to miss their next payment, and what should a bank do with that information?
+- **Data.** 29,965 credit card clients of a Taiwanese bank, observed in 2005, with six months of payment history each.
+- **Result.** The model's probabilities match the actual default rates well. It also ranks clients by risk reasonably well: an AUC of 0.77 means that, for a randomly chosen defaulter and a randomly chosen non-defaulter, the model gives the defaulter the higher risk score about 77% of the time (0.5 would be guessing, 1.0 would be perfect).
+- **Recommendation.** A simpler model, logistic regression, performs as well as a more complex one, and its results can be explained to a client. It is recommended.
+- **What this does not show.** Whether the model works on today's customers, and whether acting on its predictions would actually reduce losses. See the limitations below.
+
+## Limitations
+
+**Read this section before drawing conclusions from the results.**
+
+1. **Old data, one period, one bank.** The data come from one bank in 2005, during a Taiwanese credit card debt crisis. About 22% of clients defaulted, which is far higher than most card portfolios. The model may not carry over to other countries, other years or other lenders.
+
+2. **Important information is missing.** Real lenders also use:
+   - income and employment,
+   - debt-to-income ratio and other debts,
+   - housing situation,
+   - credit history from credit bureaus, which shows debts held with other lenders.
+
+   Bureau data is usually among the strongest predictors. The model here has none of these, so its ranking quality (AUC 0.77) should be read as a lower bound for this data, not as a benchmark for a real lender.
+
+3. **The definition of default is unknown.** The dataset says only "default payment next month" and does not state how many days late counts as default. The model predicts a **one-month** probability. Banks usually estimate a **12-month** probability for risk reporting, so the monthly figures here should not be read as annual rates.
+
+4. **The financial results rely on assumptions.** The profit figures assume that a missed default costs 8 times the profit from one repaid account. This ratio is illustrative and does not come from the bank's data. The model also assumes that a defaulted account loses its full balance. In reality, part of the debt is recovered, and the size of each account varies. The sensitivity table below shows how the conclusions change with the assumed ratio.
+
+5. **The model cannot show the effect of acting.** Reviewing or reducing a flagged account may itself make the client less likely to default. The model predicts who is risky, not what would happen if the bank intervened. The profit calculation ignores this effect, so the savings it shows may be too high or too low.
+
+6. **Some data is undocumented or inconsistent.**
+   - Repayment codes −2 and 0 are not described in the documentation. We interpret them as "no consumption" and "revolving credit", based on the bill and payment patterns.
+   - Code 1 (one month late) appears for 3,667 clients in September, but only 28 in August and 4 in July. Its meaning may have changed in the bank's records.
+   - Some education and marital status codes are not documented. These are merged into "others", which covers only 1.2% and 0.2% of clients.
+   - 1,930 clients have a negative bill in at least one month, probably a credit balance.
+   - The original paper reports 25,000 clients, but the file contains 30,000. 35 duplicate rows were removed.
+
+7. **The credit limit reflects earlier bank decisions.** The bank set each limit using its own scoring at the time. The limit therefore partly reflects past bank decisions and cannot be read as a cause of default.
+
+8. **Small groups give unreliable results.** One education group has only 468 clients, and some repayment codes are rare. Their coefficients are unstable and should not be interpreted as real effects.
+
+9. **Fairness has not been tested.** The model uses sex, marital status and age. Using these in lending decisions is restricted in many countries, including by age-discrimination rules in the EU. The model has not been checked for unequal effects on different groups.
+
+10. **No test on later data.** The data cover one outcome month, so the model could not be tested on a later period.
 
 ## Key results
 
-- **Main model.** Logistic regression reaches a **test AUC of 0.769**, and its probabilities are well calibrated: the mean predicted PD is 22.0% against an observed default rate of 22.1%.
-- **Benchmark.** Gradient boosting reaches an **AUC of 0.774**. 
-- **Decision rule.** Assume a missed default costs 8 times the interest earned on a good account. Flagging every account with PD ≥ 0.11 then turns a loss of −5,941 (flagging nobody) into a profit of **+570** on the test set. Profits are in interest units: the interest earned on one repaid account.
-- **Cost assumption.** The decision depends far more on the assumed cost ratio than on the model. Between ratios of 2:1 and 12:1, the share of accounts left unflagged falls from about 79% to about 20%.
-- **Choice.** Logistic regression is preferred. It performs as well as gradient boosting, and its coefficients can be explained to a client.
-
-## Problem
-
-The target, `default payment next month`, is binary. The deliverable, however, is a **calibrated probability of default (PD)**, not a yes/no label.
-
-Every client in the data already holds a card and has six months of repayment history. The model is therefore a behavioural score for existing accounts. Its PD supports decisions such as flagging an account for a credit-limit review, not approving new applicants.
-
-## Data
-
-- **Source:** Yeh, I. (2009). *Default of Credit Card Clients* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C55S3H
-- **Original paper:** Yeh, I.-C., & Lien, C.-H. (2009). The comparisons of data mining techniques for the predictive accuracy of probability of default of credit card clients. *Expert Systems with Applications*, 36(2), 2473–2480.
-
-The data cover 30,000 clients of a Taiwanese bank, observed from April to September 2005. The target is default on the payment due in October 2005. After cleaning, the default rate is 22.1%.
-
-| Group | Columns | Description |
-|---|---|---|
-| Credit limit | `LIMIT_BAL` | Credit limit, including supplementary credit for family members (NT$) |
-| Demographics | `SEX`, `EDUCATION`, `MARRIAGE`, `AGE` | Sex: 1 = male, 2 = female. Education: 1 = graduate school, 2 = university, 3 = high school, 4 = others. Marital status: 1 = married, 2 = single, 3 = others. Age in years. |
-| Repayment status | `PAY_1`–`PAY_6` | Monthly status from September (`PAY_1`) back to April. Documented codes: −1 = paid duly; 1–9 = months of delay (9 = nine months or more). |
-| Bill amounts | `BILL_AMT1`–`BILL_AMT6` | Monthly bill statement (NT$), September back to April |
-| Payments | `PAY_AMT1`–`PAY_AMT6` | Amount paid each month (NT$), September back to April |
-
-The September status column is called `PAY_0` in the original file. It is renamed to `PAY_1` so that its index matches `BILL_AMT1` and `PAY_AMT1`.
-
-### Cleaning and data-quality findings
-- **Missing values** There is no missing value, but some undocumented data.
-- **Undocumented category codes.**
-  - `EDUCATION` codes 0, 5 and 6 (345 clients, 1.2%) are merged into 4 = others, giving 468 clients.
-  - `MARRIAGE` code 0 (54 clients, 0.2%) is merged into 3 = others.
-
-- **Undocumented repayment codes −2 and 0.** Neither the documentation nor the original paper defines them. The bill and payment patterns suggest:
-  - −2 means "no consumption": small or zero bills, almost always paid in full.
-  - 0 means "revolving credit": large balances that are rarely paid in full, but without delay.
-
-  Code 0 is the most common status, covering 49% of clients in September. Both codes are kept as valid categories, not treated as missing.
-- **Inconsistent recording over time.**
-  - Code 1 (one month late) appears for 3,667 clients in September, then 28 in August, 4 in July, 2 in June and none in May or April.
-  - Two-month delays, by contrast, are common in every month.
-  - Code 9 never occurs.
-
-- **Negative bills.** 1,930 clients have a negative bill in at least one month, presumably a credit balance from overpayment.
-- **Undefined target.** Neither the documentation nor the paper says what counts as a default, for example how many days past due. The paper also reports 25,000 clients, while the UCI file contains 30,000.
-- **Duplicates.** After dropping `ID`, 35 rows are exact duplicates and are removed.
-
-
-## Method
-
-### Validation
-
-- **Split.** The data are split once into stratified training (80%) and test (20%) sets with `random_state=42`. The test set is used only once, to evaluate the final models.
-- **Tuning.** Hyperparameters are tuned on the training set by grid search with stratified 5-fold cross-validation. The selection criterion is **log-loss**, a proper scoring rule that rewards calibrated probabilities, which the decision rule below depends on.
-- **Leakage.** All fitted preprocessing (scaling, one-hot encoding) sits inside a scikit-learn `Pipeline`, so it is refit within each fold. The log transforms are fixed functions with no fitted parameters, so applying them before the split leaks nothing.
-- **Threshold.** The decision threshold is chosen on **out-of-fold training predictions** (`cross_val_predict`), never on the test set.
-
-### Features
-
-The six monthly bill amounts are highly correlated with each other (r = 0.80–0.95), because each bill carries over the unpaid balance from the month before. They are replaced by three features that are much less correlated (r = 0.32–0.51):
-
-- `BILL_AMT_avg`: the mean bill over the six months.
-- `BILL_AMT_trend` = `BILL_AMT1 − BILL_AMT6`: the change in the bill over the window.
-- `credit utilization ratio` = `BILL_AMT1 / LIMIT_BAL`.
-
-**Logistic regression only:**
-
-- **Log transforms.** `log1p` is applied to `AGE`, `LIMIT_BAL` and `PAY_AMT1`–`PAY_AMT6`. A signed log, sign(x)·log(1 + |x|), is applied to the three engineered features, which can be negative.
-- **Repayment status.** `PAY_1`–`PAY_6` are **one-hot encoded**, because the codes are not ordered by risk: −2, −1 and 0 are non-delay states, while 1–8 count months of delay.
-  - The reference category is −2.
-  - Codes seen fewer than 30 times in the training data are grouped into one category.
-- **Other categoricals and scaling.** `SEX`, `EDUCATION` and `MARRIAGE` are one-hot encoded, and the continuous features are standardized.
-
-**Gradient boosting** uses the same features, untransformed: no log, no scaling and no one-hot encoding, with category codes used as integers. Trees split on rank order, and one-hot versus integer repayment codes gave practically the same CV log-loss.
-
-### Models
-
-| Model | Search space | Selected | CV log-loss |
-|---|---|---|---|
-| Logistic regression (elastic net, `saga`) | `C` ∈ {0.001, 0.01, 0.1, 1, 10, 100}; `l1_ratio` ∈ {0, 0.25, 0.5, 0.75, 1} | `C` = 0.1, `l1_ratio` = 0 (pure L2) | 0.431 |
-| Gradient boosting (`GradientBoostingClassifier`) | `learning_rate` ∈ {0.01, 0.05, 0.1}; `max_depth` ∈ {2, 3, 5}; `n_estimators` ∈ {100, 200, 400} | 0.1, depth 3, 100 trees | 0.426 |
-
-**Class imbalance.** The data are 22.1% defaults. Class weights and resampling are not used, because they shift predicted probabilities away from the true base rate, and the cost-based threshold below relies on that base rate.
-
-### Decision rule
-
-The decision uses the expected-value framework of Provost & Fawcett (2013):
-
-- An unflagged account that repays earns the interest (+1).
-- An unflagged account that defaults loses L.
-- A flagged account is assumed to earn and lose nothing.
-
-Leaving an account unflagged is profitable when (1 − p) − pL > 0, that is, when **p < 1 / (1 + L)**
-
-- **Main case.** The main analysis uses L = 8, which gives a theoretical threshold of 1/9 ≈ 0.111.
-- **Empirical check.** The threshold chosen empirically on out-of-fold predictions is 0.11 for both models. This match is further evidence that the probabilities are calibrated.
-- **Sensitivity.** Because L is an assumption, the analysis is repeated for L ∈ {2, 4, 8, 12}.
-
-## Results
-
-### Predictive performance
+### Predictive performance (test set unless stated)
 
 | Model | Train AUC | Train log-loss | CV log-loss | Test AUC | Test log-loss |
 |---|---|---|---|---|---|
 | Logistic regression | 0.783 | 0.428 | 0.431 | 0.769 | 0.436 |
 | Gradient boosting | 0.809 | 0.410 | 0.426 | 0.774 | 0.431 |
 
-- **Logistic regression** has almost the same log-loss on training, CV and test data.
-- **Gradient boosting** fits the training data more closely, but its CV log-loss predicts its test log-loss well, so neither model overfits in a way that matters.
-- **The two models rank clients almost identically** and are both well calibrated (ROC and calibration curves in GB notebook).
+- The two models rank clients almost identically. A paired bootstrap on the test set gives an AUC difference of +0.006 (95% CI −0.001 to 0.011), which cannot be told apart from zero.
+- The predicted risk matches the actual default rate: about 22% predicted, 22.1% observed.
+- Gradient boosting fits the training data more closely, but its test performance is similar to its cross-validation result, so neither model overfits in a way that matters.
 
-### Decision and profit (test set, L = 8)
+For comparison, Yeh & Lien (2009), on the same data, report about 0.72 for logistic regression and 0.77 for their best model (a neural network), converted to AUC. Their samples and splits differ, so the comparison is only indicative.
 
-| Policy | Threshold | Accounts not flagged | Profit |
-|---|---|---|---|
-| Logistic regression | 0.11 | 32.6% | +570 |
-| Gradient boosting | 0.11 | 35.0% | +596 |
-| Flag nobody | — | 100% | −5,941 |
+### Decision rule and profit (test set)
 
-- **Model difference.** A paired bootstrap of the profit difference (gradient boosting − logistic regression) gives +25 (95% CI −133 to 185).
-- **Accuracy.** At the cost-based threshold, logistic regression's accuracy drops from 0.82 (at a 0.5 threshold) to 0.50. This is expected, because the two kinds of error no longer cost the same.
+The policy flags an account when its predicted default probability is 0.11 or higher. A profit unit is the profit from one repaid account, and the cost of a default is assumed to be 8 units.
 
-**Sensitivity to the cost ratio.** Thresholds are chosen on out-of-fold training predictions. Acceptance and profit are measured on the test set.
+| Policy | Accounts flagged | Profit (units) |
+|---|---|---|
+| Do nothing (no account flagged) | 0% | −5,941 |
+| Logistic regression, flag at 0.11 | 67.4% | +570 |
+| Gradient boosting, flag at 0.11 | 65.0% | +596 |
 
-| L | 1/(1+L) | LR threshold | LR not flagged | LR profit | GB threshold | GB not flagged | GB profit | Flag nobody |
-|---|---|---|---|---|---|---|---|---|
-| 2 | 0.333 | 0.29 | 78.5% | 2,793 | 0.32 | 79.5% | 2,804 | 2,015 |
-| 4 | 0.200 | 0.22 | 70.9% | 1,719 | 0.21 | 68.3% | 1,701 | −637 |
-| 8 | 0.111 | 0.11 | 32.6% | 570 | 0.11 | 35.0% | 596 | −5,941 |
-| 12 | 0.077 | 0.09 | 20.1% | 100 | 0.08 | 17.3% | 285 | −11,245 |
+The profit curve shows how the profit grows as more accounts are flagged, starting with the riskiest (figure 3). The best point is at about 38–39% of accounts left unflagged. The threshold chosen on training data (0.11) lands close to this best point, so the rule is not far from the best achievable on this test set. The best point itself was found on test data, so it is shown for reference only.
 
-The model with the higher profit also changes with the ratio: logistic regression wins at 4:1, gradient boosting at the other three.
+### Sensitivity to the cost assumption
+
+The main finding for the bank is that **the cost assumption matters more than the model choice**. The table shows the share of accounts left unflagged and the profit for different cost ratios *L* (a missed default costs *L* times a repaid account's profit).
+
+| L | Flag threshold, logistic regression | Accounts left unflagged, LR | Profit, LR | Flag threshold, gradient boosting | Accounts left unflagged, GB | Profit, GB | Profit of doing nothing |
+|---|---|---|---|---|---|---|---|
+| 2 | 0.29 | 78.5% | 2,793 | 0.32 | 79.5% | 2,804 | 2,015 |
+| 4 | 0.22 | 70.9% | 1,719 | 0.21 | 68.3% | 1,701 | −637 |
+| 8 | 0.11 | 32.6% | 570 | 0.11 | 35.0% | 596 | −5,941 |
+| 12 | 0.09 | 20.1% | 100 | 0.08 | 17.3% | 285 | −11,245 |
+
+Across the four ratios, logistic regression gives the higher profit at 4:1 and gradient boosting at the other three. The sensitivity table therefore supports a single claim: the right policy depends on the bank's actual costs, which this project does not have.
+
+## Figures
+
+### Figure 1: Default rate by repayment status
+
+![Default rate by repayment status in September 2005](figures/default_by_repayment.png)
+
+Clients who paid their September bill in full or had no consumption defaulted at about 13–17%. Clients one month late defaulted at 34%, and clients two or more months late at about 70%. Repayment status is the strongest signal in the data.
+
+### Figure 2: Default rate by credit limit
+
+![Default rate by credit limit](figures/default_by_limit.png)
+
+Clients with the lowest credit limits defaulted at about 36%, and clients with the highest limits at about 12%. Most of this difference is already explained by repayment behaviour and balances, which is why the credit limit has only a small effect in the model.
+
+### Figure 3: Profit curves on the test set
 
 ![Profit curves on the test set](figures/profit_curve.png)
 
-The profit curves rank accounts from lowest to highest predicted PD. Both peak when about 38–39% of accounts are left unflagged: at 609 for logistic regression and 615 for gradient boosting. These peaks are found in hindsight on the test set and were not used to choose anything. The thresholds chosen on CV data reach 570 and 596, close to the peaks.
+Each line shows the cumulative profit as accounts are added from lowest to highest predicted risk. The grey dashed line is the result if accounts are added at random, and it loses money throughout. Both models produce curves that rise to a profit of about 600 units and then fall. The dots mark the policy that uses the threshold chosen on training data.
 
-### What the logistic regression says
+## What the logistic regression shows
 
-- **Recent repayment status dominates.**
-  - Being two or three months late in September has the largest coefficients: +1.39 and +1.13, relative to "no consumption" (−2).
-  - Revolving clients (0) score −0.85.
-  - Compared with a revolving client, being two months late multiplies the odds of default by about e^(1.39 + 0.85) ≈ 9.4.
-- **Utilization and payments.** Higher credit utilization raises the predicted risk (+0.28). Higher payments (−0.04 to −0.15) and a higher average bill (−0.18) lower it.
-- **Credit limit.** The credit limit has only a small coefficient (−0.09), even though the default rate falls from 36% in the lowest to 12% in the highest limit decile. Most of that effect is already captured by utilization and payments.
-- **Age.** Age has almost no effect (+0.02), because a single linear term cannot represent the U-shaped relation between age and default.
-- **Education.** `EDUCATION = 4` has a large coefficient (−0.76), but this group has only 468 clients and includes the undocumented codes. It should not be read as an effect of education.
-- **Earlier months.** The repayment variables for earlier months are strongly correlated, so the model splits their joint effect between months in an unstable way. Only their combined effect should be interpreted: recent delays strongly increase default risk.
+- **Recent repayment status dominates.** Being two or three months late in September has the largest effect on predicted risk. Compared with a client who revolves a balance, being two months late multiplies the odds of default by about 9.
+- **Balances and payments matter.** A higher credit utilization raises risk. Higher payments and higher average bills lower it.
+- **Age has little linear effect.** This is a limitation of the model: risk is known to be higher for both young and very old clients, and a single linear term cannot capture that.
+- **Some effects are not reliable.** The coefficients for earlier months are unstable, because those months are strongly related to each other. Only their combined effect should be interpreted.
 
-## Limitations
+## Method (brief)
 
-- **Assumed costs.** The 8:1 ratio is an assumption. The model treats the full credit as lost on default and assumes flagging has no cost. In practice:
-  - Loss given default (LGD) is below one, because part of the debt is recovered.
-  - Exposure at default (EAD) varies between clients.
-  - Flagging a good client loses revenue.
-- **One snapshot.** The data come from one bank in 2005, during a credit card debt crisis, with a 22% default rate. That is far above typical portfolios. With only one target month, out-of-time validation is not possible.
-- **Data quality.** The undocumented and inconsistently recorded codes, the negative bills and the undefined target are described above.
-- **Fairness.** The models use sex, marital status and age, which are protected or sensitive attributes in credit decisions in many jurisdictions. Their effect on the decisions has not been tested.
+- **Split.** The data are split once into 80% for training and 20% for testing. The test data are used only once, for the final evaluation.
+- **Tuning.** Model settings are chosen by cross-validation on the training data, using log-loss. Log-loss rewards models whose probabilities are accurate, not just models that rank clients well.
+- **Threshold.** The flag threshold is chosen on training data only, never on test data.
+- **Leakage prevention.** Scaling and encoding are fitted inside each cross-validation fold, and the log transforms use no fitted parameters.
+- **Features.** The six monthly bill amounts are highly correlated, so they are replaced by three summary features: the average bill, the change in the bill, and credit utilization.
+- **Models.** Logistic regression (the recommended model) and gradient boosting (a more flexible benchmark).
 
-## Possible extensions
+Full technical details are in `report.pdf`.
 
-- **Expected loss in NT$.** Express it as EL = PD × LGD × EAD, using each client's bill as the exposure. This gives client-specific thresholds instead of a single cut-off.
-- **Scorecard.** Build a weight-of-evidence binned scorecard (points and reason codes). It keeps the model interpretable while capturing non-linear effects such as the U-shape in age.
-- **Fairness check.** Retrain without `SEX`, `MARRIAGE` and `AGE`. Compare the performance cost, and the flag rates and default rates by group.
-- **Interpretable boosting.** Try gradient boosting with monotonic constraints, explained with SHAP.
+## Data
+
+- **Source.** Yeh, I. (2009). *Default of Credit Card Clients* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C55S3H
+- **Original study.** Yeh, I.-C., & Lien, C.-H. (2009). The comparisons of data mining techniques for the predictive accuracy of probability of default of credit card clients. *Expert Systems with Applications*, 36(2), 2473–2480.
+
+| Group | Columns | Description |
+|---|---|---|
+| Credit limit | `LIMIT_BAL` | Credit limit, including supplementary credit for family members (NT$) |
+| Demographics | `SEX`, `EDUCATION`, `MARRIAGE`, `AGE` | Sex (1 = male, 2 = female); education (1 = graduate school, 2 = university, 3 = high school, 4 = others); marital status (1 = married, 2 = single, 3 = others); age in years |
+| Repayment status | `PAY_1`–`PAY_6` | Monthly status, September (`PAY_1`) back to April. −1 = paid in full; 1–9 = months late |
+| Bills | `BILL_AMT1`–`BILL_AMT6` | Monthly bill statement (NT$), September back to April |
+| Payments | `PAY_AMT1`–`PAY_AMT6` | Amount paid each month (NT$), September back to April |
+
+The September status column is called `PAY_0` in the original file and is renamed to `PAY_1` here, so its name matches `BILL_AMT1` and `PAY_AMT1`.
 
 ## Project structure
 
@@ -181,7 +147,7 @@ The profit curves rank accounts from lowest to highest predicted PD. Both peak w
 ├── eda.ipynb                                    # data cleaning, quality checks, exploratory analysis
 ├── logistic_regression.ipynb                    # main model; writes test_proba_lr.csv
 ├── gradient_boosting.ipynb                      # benchmark and model comparison; writes test_proba_gb.csv
-├── figures/                                     # roc_calibration.png, profit_curve.png
+├── figures/                                     # figures used in this README
 ├── report.pdf                                   # course report
 └── README.md
 ```
@@ -197,6 +163,13 @@ Run the notebooks in this order:
 1. `eda.ipynb` writes the cleaned CSV.
 2. `logistic_regression.ipynb` writes `test_proba_lr.csv`.
 3. `gradient_boosting.ipynb` writes `test_proba_gb.csv` and compares the two models.
+
+## Possible next steps
+
+- **Expected loss in NT$.** Express the decision as expected loss = probability of default × loss given default × exposure, with each client's balance as the exposure. This gives client-specific thresholds.
+- **Scorecard.** A binned, points-based scorecard would keep the model explainable while capturing non-linear effects such as the age pattern.
+- **Fairness check.** Retrain without sex, marital status and age, and compare performance and flag rates across groups.
+- **Better data.** Add income, debt and credit bureau data, and test on a later period.
 
 ## References
 
